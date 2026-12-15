@@ -1,0 +1,396 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<title>Ultimate Cricket</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #071b12;
+  color: white;
+  font-family: Arial, sans-serif;
+  text-align: center;
+}
+header {
+  background: #0b713b;
+  padding: 16px;
+}
+h1 { margin: 4px; }
+#scoreboard {
+  display: flex;
+  justify-content: space-around;
+  background: #102b20;
+  padding: 14px 4px;
+  font-size: 17px;
+}
+#game {
+  display: block;
+  width: 96%;
+  max-width: 850px;
+  margin: 15px auto;
+  background: #77bd54;
+  border: 3px solid white;
+  border-radius: 12px;
+}
+.panel {
+  max-width: 600px;
+  margin: auto;
+  padding: 12px;
+}
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 15px 18px;
+  margin: 5px;
+  font-size: 16px;
+  font-weight: bold;
+  color: white;
+  background: #087d43;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active { transform: scale(.94); }
+.shots button { background: #155caa; }
+#swing { background: #e58a0a; font-size: 22px; }
+#message {
+  min-height: 30px;
+  font-size: 19px;
+  font-weight: bold;
+  color: #ffe66d;
+}
+#instructions {
+  color: #c8dfd1;
+  font-size: 14px;
+  line-height: 1.6;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>🏏 ULTIMATE CRICKET</h1>
+<p>YOUR CRICKET. YOUR SHOTS. YOUR RULES.</p>
+</header>
+
+<div id="scoreboard">
+  <div>RUNS<br><b id="runs">0</b></div>
+  <div>WICKETS<br><b id="wickets">0</b></div>
+  <div>OVERS<br><b id="overs">0.0</b></div>
+  <div>LAST<br><b id="last">-</b></div>
+</div>
+
+<canvas id="game" width="850" height="400"></canvas>
+
+<div class="panel">
+  <div id="message">Press START MATCH to begin!</div>
+
+  <button onclick="startGame()">▶ START MATCH</button>
+
+  <h3>Choose your shot</h3>
+  <div class="shots">
+    <button onclick="chooseShot('defend')">🛡️ DEFEND</button>
+    <button onclick="chooseShot('drive')">🏏 DRIVE</button>
+    <button onclick="chooseShot('loft')">🚀 LOFT</button>
+  </div>
+
+  <button id="swing" onclick="swing()">⚡ SWING BAT!</button>
+
+  <p id="instructions">
+    Select a shot and press SWING when the ball gets close!<br>
+    Defend = safe | Drive = ground shots | Loft = big hits<br>
+    You get 6 balls per over. Try to score as many runs as possible!
+  </p>
+
+  <button onclick="resetGame()" style="background:#a52a2a">
+    ↻ RESET GAME
+  </button>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let runs = 0;
+let wickets = 0;
+let balls = 0;
+let playing = false;
+let ball = null;
+let shot = "drive";
+let swinging = false;
+let swingTimer = 0;
+let lastResult = "-";
+let deliveryTimer = null;
+let animationId = null;
+
+function drawScene() {
+  ctx.clearRect(0,0,850,400);
+
+  // Stadium and grass
+  ctx.fillStyle = "#398c35";
+  ctx.fillRect(0,0,850,400);
+
+  // Stadium stands
+  ctx.fillStyle = "#245b32";
+  ctx.fillRect(0,0,850,90);
+
+  for(let i=0;i<850;i+=35) {
+    ctx.fillStyle = "#e7e7e7";
+    ctx.fillRect(i,35,18,20);
+  }
+
+  // Boundary
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(425,240,390,145,0,0,Math.PI*2);
+  ctx.stroke();
+
+  // Pitch
+  ctx.fillStyle = "#d7bd87";
+  ctx.fillRect(180,145,490,180);
+
+  // Creases
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(225,145);
+  ctx.lineTo(225,325);
+  ctx.moveTo(620,145);
+  ctx.lineTo(620,325);
+  ctx.stroke();
+
+  // Stumps
+  drawStumps(225);
+  drawStumps(620);
+
+  // Batsman
+  ctx.fillStyle = "#173fba";
+  ctx.fillRect(235,215,24,65);
+  ctx.fillStyle = "#f2bd91";
+  ctx.beginPath();
+  ctx.arc(247,197,15,0,Math.PI*2);
+  ctx.fill();
+
+  // Helmet
+  ctx.fillStyle = "#152d77";
+  ctx.fillRect(232,181,30,9);
+
+  // Legs
+  ctx.strokeStyle = "white";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(242,280);
+  ctx.lineTo(235,310);
+  ctx.moveTo(252,280);
+  ctx.lineTo(266,310);
+  ctx.stroke();
+
+  // Bat
+  ctx.save();
+  ctx.translate(258,245);
+  ctx.rotate(swinging ? -1.3 : -0.25);
+  ctx.fillStyle = "#b87936";
+  ctx.fillRect(0,-5,90,11);
+  ctx.restore();
+
+  // Bowler
+  ctx.fillStyle = "#d62727";
+  ctx.fillRect(695,215,25,65);
+  ctx.fillStyle = "#dba67c";
+  ctx.beginPath();
+  ctx.arc(707,197,15,0,Math.PI*2);
+  ctx.fill();
+
+  ctx.strokeStyle = "#222";
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(700,280);
+  ctx.lineTo(692,310);
+  ctx.moveTo(715,280);
+  ctx.lineTo(725,310);
+  ctx.stroke();
+
+  // Ball
+  if(ball) {
+    ctx.fillStyle = "#c51f2b";
+    ctx.beginPath();
+    ctx.arc(ball.x,ball.y,9,0,Math.PI*2);
+    ctx.fill();
+    ctx.strokeStyle = "white";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(ball.x,ball.y,5,-1,1);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "white";
+  ctx.font = "bold 18px Arial";
+  ctx.fillText("BATSMAN",175,125);
+  ctx.fillText("BOWLER",680,125);
+}
+
+function drawStumps(x) {
+  ctx.fillStyle = "#fff";
+  for(let i=0;i<3;i++) {
+    ctx.fillRect(x+i*8,265,5,45);
+  }
+  ctx.fillRect(x-2,263,28,4);
+}
+
+function updateScore() {
+  document.getElementById("runs").textContent = runs;
+  document.getElementById("wickets").textContent = wickets;
+  document.getElementById("overs").textContent =
+    Math.floor(balls/6)+"."+(balls%6);
+  document.getElementById("last").textContent = lastResult;
+}
+
+function startGame() {
+  if(playing) return;
+  if(balls>=6 || wickets>=3) resetGame();
+
+  playing = true;
+  document.getElementById("message").textContent =
+    "Get ready! The bowler is running in!";
+  newBall();
+  loop();
+}
+
+function newBall() {
+  if(!playing) return;
+  ball = {x:700,y:245,speed:5,active:true};
+  swinging = false;
+}
+
+function loop() {
+  if(!playing) return;
+
+  if(ball && ball.active) {
+    ball.x -= ball.speed;
+
+    if(ball.x < 240) {
+      ball.active = false;
+      wickets++;
+      balls++;
+      lastResult = "W";
+      updateScore();
+      document.getElementById("message").textContent =
+        "❌ BOWLED! Try again!";
+      finishBall();
+    }
+  }
+
+  if(swingTimer>0) {
+    swingTimer--;
+    if(swingTimer===0) swinging=false;
+  }
+
+  drawScene();
+  animationId = requestAnimationFrame(loop);
+}
+
+function chooseShot(type) {
+  shot = type;
+  document.getElementById("message").textContent =
+    type.toUpperCase()+" selected! Get ready to swing.";
+}
+
+function swing() {
+  if(!playing || !ball || !ball.active || swinging) return;
+
+  swinging = true;
+  swingTimer = 12;
+
+  // Ball must be close to the batsman
+  if(ball.x>=255 && ball.x<=345) {
+    let distance = Math.abs(ball.x-295);
+    let perfect = distance<22;
+    let result = 0;
+
+    if(shot==="defend") {
+      result = perfect ? 1 : 0;
+    } else if(shot==="drive") {
+      result = perfect ? 4 : (distance<42 ? 2 : 1);
+    } else if(shot==="loft") {
+      result = perfect ? 6 : (distance<42 ? 4 : 1);
+    }
+
+    runs += result;
+    balls++;
+    lastResult = result;
+    ball.active = false;
+
+    document.getElementById("message").textContent =
+      perfect ? "🔥 PERFECT TIMING! "+result+" RUNS!" :
+      "🏏 SHOT PLAYED! "+result+" RUNS!";
+
+    updateScore();
+    finishBall();
+  } else {
+    document.getElementById("message").textContent =
+      "Too early or too late! Watch the ball!";
+  }
+}
+
+function finishBall() {
+  if(balls>=6 || wickets>=3) {
+    playing = false;
+    ball = null;
+    drawScene();
+
+    document.getElementById("message").textContent =
+      "🏆 INNINGS OVER! You scored "+runs+
+      " runs and lost "+wickets+" wickets!";
+    return;
+  }
+
+  playing = false;
+  ball = null;
+  drawScene();
+
+  deliveryTimer = setTimeout(function() {
+    if(!playing) {
+      playing = true;
+      newBall();
+      loop();
+    }
+  },1400);
+}
+
+function resetGame() {
+  playing = false;
+  clearTimeout(deliveryTimer);
+  cancelAnimationFrame(animationId);
+
+  runs = 0;
+  wickets = 0;
+  balls = 0;
+  ball = null;
+  swinging = false;
+  lastResult = "-";
+
+  updateScore();
+  drawScene();
+  document.getElementById("message").textContent =
+    "New match ready! Press START MATCH.";
+}
+
+document.addEventListener("keydown",function(e) {
+  if(e.code==="Space") {
+    e.preventDefault();
+    swing();
+  }
+  if(e.key==="1") chooseShot("defend");
+  if(e.key==="2") chooseShot("drive");
+  if(e.key==="3") chooseShot("loft");
+});
+
+drawScene();
+updateScore();
+</script>
+
+</body>
+</html>
